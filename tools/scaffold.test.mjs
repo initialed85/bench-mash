@@ -51,8 +51,17 @@ test('no package.json, so there are no npm dependencies to install', () => {
 test('src/ and index.html import nothing but relative paths and the vendored three.js', () => {
   const files = ['index.html', ...listSrc().map((f) => join('src', f))];
   for (const f of files) {
-    const body = read(f);
-    const specifiers = [...body.matchAll(/(?:import[^'"]*?|from)\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    /* Strip comments first: prose that contains the word "imported" is not an import, and matching
+     * it produced a false failure on a code comment. Only real statements are scanned. */
+    const body = read(f)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    /* Anchored to statement position, so a specifier can only come from an actual import/export.
+     * Both the static form and a dynamic `import('...')` are covered. */
+    const specifiers = [
+      ...body.matchAll(/^\s*(?:import|export)\b[^\n]*?['"]([^'"]+)['"]/gm),
+      ...body.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]/g),
+    ].map((m) => m[1]);
     for (const s of specifiers) {
       assert.ok(
         s.startsWith('./') || s.startsWith('../') || s === '../vendor/three.module.min.js',
@@ -179,7 +188,18 @@ test('stub.mjs mocks a WebAudio graph well enough to test a scheduler', () => {
 /* ---- helpers ------------------------------------------------------------- */
 
 function listSrc() {
-  return readdirSync(join(ROOT, 'src')).filter((f) => f.endsWith('.js'));
+  /* Recursive: src/render/ and src/effects/ are real source directories, and a guard that only
+   * looked at the top level silently stopped guarding the moment the tree grew a subdirectory. */
+  const out = [];
+  const walkSrc = (dir) => {
+    for (const entry of readdirSync(join(ROOT, 'src', dir), { withFileTypes: true })) {
+      const rel = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walkSrc(rel);
+      else if (entry.name.endsWith('.js')) out.push(rel);
+    }
+  };
+  walkSrc('');
+  return out;
 }
 
 /** Every tracked-ish file under ROOT as a relative path, skipping git/npm/agent metadata. */
