@@ -21,13 +21,14 @@ python3 -m http.server 8765   # or just this
 
 ```bash
 node --test tools/*.test.mjs  # scaffold + shell invariants; later tickets add rng, palette, governor, exit combo, scheduler
-node tools/smoke.mjs          # headless boot + input smoke (chromium.dev), writes screenshots
-node tools/soak.mjs           # 10k input events, checks fps + heap
+node tools/smoke.mjs          # headless smoke + perf verification (ticket 8): boot, 500 inputs, 60s soak, tab-hidden, 10k-event heap, gesture matrix
+node tools/screenshot.mjs     # PR evidence shots -> /tmp/mash-shots (kept out of the repo tree: the asset scan forbids pngs)
 ```
 
-Pass the test files, not the directory: `node --test tools/` does not expand directories on this
-Node build (v22.23.4 — it tries to `require()` the directory and dies with MODULE_NOT_FOUND).
-`smoke.mjs` and `soak.mjs` land with the renderer and safety tickets.
+`smoke.mjs`/`screenshot.mjs` drive a real headless chromium (playwright + the cached
+chromium-1255 build; SwiftShader gives real webgl2). playwright is not installed into this repo —
+scaffold tests forbid package.json/node_modules — so it is resolved from `$MASH_PLAYWRIGHT` or
+bench-keen's dev install (see `tools/pw.mjs`). `soak.mjs` lands with the safety ticket.
 
 ## Play
 
