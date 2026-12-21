@@ -37,35 +37,39 @@ export function createChooser(kinds, rng) {
     next(hype = 0) {
       if (eligible.length === 0) return null;
 
-      /* With fewer than 3 candidates, a repeat is sometimes unavoidable — don't force it away. */
-      const penalised = eligible.length >= 3 ? new Set(recent) : new Set();
+      /* Only the IMMEDIATELY preceding kind is hard-excluded — that is the "never twice in a row"
+       * guarantee. Zeroing the whole recent list would be wrong in two ways: it over-penalises
+       * kinds that were merely recent, and when eligible.length <= RECENT_WINDOW it can zero every
+       * candidate at once, after which the weighted pick degenerates to always returning index 0. */
+      const excluded = eligible.length >= 3 ? recent[0] : null;
 
       /* Weights: recency penalty decays with age; spectacle kinds gain with hype. */
       let total = 0;
-      const weights = eligible.map((kind, i) => {
+      const weights = eligible.map((kind) => {
         let w = 1;
 
-        /* Recency: the newest pick is multiplied by RECENT_PENALTY, decaying over RECENT_WINDOW. */
-        const age = recent.indexOf(kind);
-        if (age >= 0 && age < RECENT_WINDOW) {
-          const decay = 1 - age / RECENT_WINDOW; /* 1 -> newest, approaching 0 -> oldest */
-          w *= 1 - (1 - RECENT_PENALTY) * decay;
+        if (kind === excluded) {
+          w = 0;
+        } else {
+          /* Recency: the newest pick is multiplied by RECENT_PENALTY, decaying over RECENT_WINDOW. */
+          const age = recent.indexOf(kind);
+          if (age >= 0 && age < RECENT_WINDOW) {
+            const decay = 1 - age / RECENT_WINDOW; /* 1 -> newest, approaching 0 -> oldest */
+            w *= 1 - (1 - RECENT_PENALTY) * decay;
+          }
+
+          /* Hype: spectacle kinds gain up to a 3x bias at full hype. */
+          if (SPECTACLE_KINDS.includes(kind)) w *= 1 + hype * 2;
         }
-
-        /* Hype: spectacle kinds gain up to a 3x bias at full hype. */
-        if (SPECTACLE_KINDS.includes(kind)) w *= 1 + hype * 2;
-
-        /* A hard zero for the immediate predecessor keeps "same kind twice in a row" out, which is
-         * the one recency rule a weighted penalty alone does not guarantee. */
-        if (penalised.has(kind) && eligible.length >= 3) w = 0;
 
         total += w;
         return w;
       });
 
-      /* Weighted pick. */
+      /* Weighted pick over the non-excluded candidates. */
       let r = rng.next() * total;
       for (let i = 0; i < eligible.length; i++) {
+        if (weights[i] <= 0) continue;
         r -= weights[i];
         if (r <= 0) {
           const kind = eligible[i];
@@ -75,8 +79,9 @@ export function createChooser(kinds, rng) {
         }
       }
 
-      /* Floating point fallback: last positive weight. */
-      const fallback = eligible[eligible.length - 1];
+      /* Floating point fallback: last candidate with non-zero weight. */
+      const positive = eligible.filter((k, i) => weights[i] > 0);
+      const fallback = positive.length > 0 ? positive[positive.length - 1] : eligible[0];
       recent.unshift(fallback);
       if (recent.length > RECENT_WINDOW) recent.pop();
       return fallback;

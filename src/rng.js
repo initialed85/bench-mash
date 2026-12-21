@@ -58,11 +58,21 @@ export function resolveSeed(searchOrHash) {
   /* Strip leading ? or #, then any key=value noise, and keep the token after `seed=`. */
   const text = searchOrHash.replace(/^[?#&]+/, '');
   const match = text.match(/(?:^|[?&#])seed(?:=([^&#]*))?/i);
-  const token = (match ? match[1] : text).trim();
-  if (token === '') return null;
-  /* All-digit seeds stay numeric so ?seed=42 replays as 42 and not as a hash of "42". */
-  if (/^\d+$/.test(token)) return Number(token) >>> 0;
-  return xmur3(token)();
+  if (match) {
+    const token = (match[1] ?? '').trim();
+    if (token === '') return null;
+    /* All-digit seeds stay numeric so ?seed=42 replays as 42 and not as a hash of "42". */
+    return /^\d+$/.test(token) ? Number(token) >>> 0 : xmur3(token)();
+  }
+  /*
+   * No `seed=` key: only accept a bare token, which is what a `#mash` fragment looks like. A query
+   * string of unrelated params (?calm=1&quality=0.5) must NOT become a seed, or every other URL
+   * knob would silently change the show and make "same seed, same show" a lie.
+   */
+  if (/[=?&]/.test(text)) return null;
+  const bare = text.trim();
+  if (bare === '') return null;
+  return /^\d+$/.test(bare) ? Number(bare) >>> 0 : xmur3(bare)();
 }
 
 /**

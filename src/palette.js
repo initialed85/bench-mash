@@ -19,8 +19,8 @@
 export const PALETTES = Object.freeze([
   { id: 'candy', name: 'Candy Floss', stops: [{ h: 330, s: 95, l: 68 }, { h: 20, s: 100, l: 66 }, { h: 48, s: 100, l: 62 }, { h: 190, s: 92, l: 60 }, { h: 275, s: 88, l: 68 }] },
   { id: 'jungle', name: 'Jungle Pop', stops: [{ h: 96, s: 88, l: 56 }, { h: 150, s: 82, l: 52 }, { h: 42, s: 100, l: 60 }, { h: 12, s: 96, l: 62 }, { h: 300, s: 78, l: 64 }] },
-  { id: 'sunset', name: 'Sunset Chorus', stops: [{ h: 8, s: 100, l: 64 }, { h: 32, s: 100, l: 64 }, { h: 55, s: 100, l: 66 }, { h: 320, s: 90, l: 66 }, { h: 265, s: 84, l: 64 }] },
-  { id: 'ocean', name: 'Ocean Splash', stops: [{ h: 186, s: 94, l: 58 }, { h: 214, s: 92, l: 62 }, { h: 258, s: 86, l: 66 }, { h: 168, s: 88, l: 54 }, { h: 44, s: 100, l: 64 }] },
+  { id: 'sunset', name: 'Sunset Chorus', stops: [{ h: 4, s: 100, l: 64 }, { h: 36, s: 100, l: 64 }, { h: 68, s: 100, l: 66 }, { h: 320, s: 90, l: 66 }, { h: 258, s: 84, l: 64 }] },
+  { id: 'ocean', name: 'Ocean Splash', stops: [{ h: 186, s: 94, l: 58 }, { h: 214, s: 92, l: 62 }, { h: 258, s: 86, l: 66 }, { h: 140, s: 88, l: 54 }, { h: 44, s: 100, l: 64 }] },
   { id: 'bubblegum', name: 'Bubblegum', stops: [{ h: 345, s: 96, l: 70 }, { h: 200, s: 94, l: 64 }, { h: 268, s: 88, l: 70 }, { h: 130, s: 84, l: 60 }, { h: 52, s: 100, l: 66 }] },
   { id: 'citrus', name: 'Citrus Zest', stops: [{ h: 58, s: 100, l: 60 }, { h: 88, s: 92, l: 56 }, { h: 24, s: 100, l: 62 }, { h: 340, s: 94, l: 66 }, { h: 202, s: 92, l: 60 }] },
   { id: 'grape', name: 'Grape Soda', stops: [{ h: 282, s: 88, l: 62 }, { h: 312, s: 90, l: 64 }, { h: 232, s: 90, l: 62 }, { h: 176, s: 86, l: 56 }, { h: 40, s: 100, l: 64 }] },

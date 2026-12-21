@@ -63,7 +63,7 @@ export function createState(overrides = {}) {
     /* the seed for this show; deterministic replay via ?seed= / #seed (ticket 4) */
     seed: 0,
 
-    /* the RNG for this session, injected by the caller (main.js) so this file needs no imports */
+    /* the RNG for this session, injected by the caller (main.js) — this file declares no dependencies */
     rng: null,
 
     /* 0..1 hype meter: rises per input, decays when idle; drives everything visual */
@@ -111,9 +111,16 @@ export function onInput(s, strength = 1) {
  * pausing decay while hidden, rather than this guessing.
  */
 export function update(s, dt) {
+  /* Physics and decay use a CLAMPED step so one absurd dt (a restored tab, a long GC pause) cannot
+   * erase the meter in a single call. */
   const step = Math.min(100, Math.max(0, dt));
   s.hype = Math.max(0, s.hype * 0.5 ** (step / TUNING.HYPE_HALF_LIFE_MS));
-  s.idleMs += step;
+
+  /* The combo clock uses the TRUE dt, not the clamped one. Clamping it would make the combo timer
+   * silently slow down whenever frames run long: a 999ms hitch would only count as 100ms, so a
+   * 2-year-old who stops mashing for a real second would keep their combo. "Combo resets after 1s of
+   * no input" must mean 1s of wall time regardless of how the frames happened to land. */
+  s.idleMs += Math.max(0, dt);
   if (s.idleMs >= TUNING.COMBO_RESET_MS) s.combo = 0;
   return s;
 }
