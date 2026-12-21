@@ -1,0 +1,26 @@
+# Run the pure-logic test suite (`node --test tools/*.test.mjs`) on every PR and on master.
+#
+# Why this is its own workflow and not a step in build.yaml:
+#
+#   - build.yaml is the build+deploy pipeline: it needs `trusted.security` (the privileged docker
+#     build), the `dockerhub` and `home-ops-deploy-key` secrets, and it only runs on master pushes.
+#     A PR must not need any of that, and a PR must not push an image or touch home-ops.
+#   - The tests are the cheap, fast gate DESIGN.md's testing section calls for — `node --test` over
+#     the pure ES modules (src/effects, src/state, src/ui via tools/stub.mjs; ~0.7 s for the whole
+#     suite). They need nothing but a node runtime: no registry, no secrets, no trust, no k8s.
+#     Running them on PRs is what lets a reviewer see "does this break the model" before merge.
+#   - Plain `node` image, pinned to the major the repo develops against (v22). No clone tricks: the
+#     default clone gives the workspace, and `node --test tools/*.test.mjs` expands the glob itself.
+#
+# The linter gate (lint.yaml) stays a separate, fixed workflow; this file is the test gate.
+steps:
+  - name: node-tests
+    image: docker.io/library/node:22
+    commands:
+      - node --version
+      - node --test tools/*.test.mjs
+
+when:
+  - event: pull_request
+  - event: push
+    branch: master
