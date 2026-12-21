@@ -35,8 +35,16 @@ and drag, to make it react. Hold the top-left corner to open the grown-up panel.
   <div class="splash-inner">
     <h1 class="wordmark">MASH</h1>
     <p class="hint">tap anywhere</p>
+    <p class="hint-sub">starts sound &amp; full screen</p>
   </div>
 </div>
+
+<!-- ticket 6 UI shells — src/ui/{splash,panel,toasts,corner}.js enhance these. Nothing here
+     runs until the integrator (ticket 7) wires the modules; the scaffold main.js boots clean
+     with them present. -->
+<div id="corner-exit" aria-hidden="true"></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="panel" role="dialog" aria-modal="true" aria-label="Grown-up panel" tabindex="-1" hidden></div>
 
 <script type="module" src="src/main.js"></script>
 </body>
