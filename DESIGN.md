@@ -37,9 +37,12 @@ rather than bolted on later:
 3. **Mash.** Every input fires effects at the input's location. Rapid inputs build a **hype
    meter**, which drives particle budget, glow, camera shake, palette saturation and music tempo.
    Stop and it decays; the show relaxes but never goes dead.
-4. **Big events.** Every N combos, a weighted-random spectacle: emoji storm, rainbow cascade,
-   palette swap, screen-filling ring, audio riser + chord, warp surge. Random enough that the
-   toddler never learns the pattern, familiar enough that they keep mashing to see "the big one".
+4. **Big events.** Every 8 combos (`TUNING.SPECTACLE_EVERY`, tuned in ticket #7, confirmed in the
+   live build by #10), and never more often than once per 2.5s (`SPECTACLE_MIN_GAP_MS`, glue-level
+   in `src/main.js` so mashing can't machine-gun the audio riser), a weighted-random spectacle:
+   emoji storm, rainbow cascade, palette swap, screen-filling ring, audio riser + chord, warp
+   surge. Random enough that the toddler never learns the pattern, familiar enough that they keep
+   mashing to see "the big one".
 5. **Exit.** Deliberately awkward, deliberately reachable — see Exit and the parent panel.
 
 ## Input map
@@ -89,7 +92,7 @@ Each is a small, independently testable module writing into shared particle pool
 | **Warp** | starfield stretch proportional to hype; the "going fast" feeling |
 | **Ribbon** | trail quads from drag input, fades over ~400ms |
 | **Zoom pulse** | FOV punch on big combos |
-| **Hype meter** | 0..1, rises per input weighted by combo, exponential decay; drives everything above |
+| **Hype meter** | 0..1, rises per input weighted by combo, exponential decay (half-life 2.5s, `TUNING.HYPE_HALF_LIFE_MS`); drives everything above |
 
 Emoji: **no image files**. Glyphs are drawn once at boot into a canvas 2D atlas (128px cells,
 system emoji font) and uploaded as a texture. Each session picks a random **pack** from a curated
@@ -178,42 +181,52 @@ budget. Never branch on device model — branch on measured performance.
 ## Architecture
 
 ```
-index.html                 shell: splash, canvas, parent panel, hints; meta/viewport/PWA tags
+index.html                 shell: splash, canvas, parent panel, hints; meta/viewport tags
 style.css                  full-bleed layout, 100dvh, safe-area insets, no-scroll gestures
-vendor/three.module.min.js vendored three.js (version + sha256 recorded in vendor/README.md)
+vendor/                    three.module.min.js + three.core.min.js (version + sha256 recorded
+                           in vendor/README.md; 0.185.1 is the last release with minified ESM)
 src/
-  main.js                  boot, lifecycle, rAF loop, visibility/resize handling, wiring
-  state.js                 session state: seed, hype, combo, palette, pack, calm, quality
-  rng.js                   seeded xoshiro/mulberry, deterministic
+  main.js                  boot, lifecycle, rAF loop, visibility/resize handling, wiring,
+                           spectacle pacing + attract-mode scheduling (glue)
+  state.js                 session state: seed, hype, combo, palette, pack, calm, quality + TUNING
+  rng.js                   seeded xoshiro/mulberry, deterministic; fork() for independent streams
   palette.js               palettes + drift + swap
   effects/
     model.js               the effect model: input event -> spawn requests -> pooled particles
     burst.js ring.js flash.js emoji.js ribbon.js warp.js shake.js
     chooser.js             weighted random effect selection with recency penalty
     governor.js            flash-rate governor + global spawn budget
+    emoji-packs.js         curated per-session emoji packs
   render/
-    three-scene.js         renderer, camera, lights, instanced meshes, additive materials
+    three-scene.js         renderer, camera, lights, scene graph, additive materials
+    particles.js           instanced particle + emoji meshes fed from the model
+    camera-fx.js           shake, warp lean, parallax, zoom pulse
     glow.js                runtime-generated radial gradient sprite textures (fake bloom)
     emoji-atlas.js         canvas 2D -> texture atlas, tofu detection
-    quality.js             adaptive quality scalar from frame-time EMA
+    quality.js             adaptive quality scalar from frame-time EMA + DPR latch
   input/
-    keyboard.js mouse.js touch.js gamepad.js
-    router.js              normalises everything to { type, x, y, t, strength }
+    router.js              normalises keyboard/mouse/touch/pinch/gamepad to
+                           { type, x, y, t, strength } (no per-device modules; one router)
     exit-combo.js          M-A-S-H state machine, gamepad hold, corner touch-hold
   audio/
-    synth.js scheduler.js  WebAudio voices + lookahead sequencer
+    synth.js scheduler.js  WebAudio voices + lookahead sequencer (25ms timer, 100ms horizon)
   ui/
     splash.js panel.js     DOM controls, focus trap, persistence
+    corner.js toasts.js    corner exit affordance, toast surface
 tools/
-  dev.sh                   serve locally + open
+  dev.sh serve.mjs         serve locally (127.0.0.1:8765) + open
   vendor-three.sh          pin/fetch three.js, record sha256
-  model.test.mjs           node --test unit tests on the pure modules
-  stub.js                  minimal DOM/WebAudio/AudioContext stubs (see bench-chroma-rush/tools)
-  smoke.mjs                headless smoke: boot, no console errors, inputs raise particle count
-  screenshot.mjs           screenshots via chromium.dev for the PR
+  *.test.mjs               node --test suites: scaffold, model, render, audio, emoji, ui,
+                           integration (pure modules + stubbed DOM; no browser needed)
+  stub.mjs                 minimal DOM/WebAudio/AudioContext stubs (see bench-chroma-rush/tools)
+  pw.mjs                   playwright resolution + launch helpers (dev-only, never imported by src)
+  smoke.mjs                headless smoke + perf: boot, inputs, 60s soak, hidden tab, 10k heap,
+                           gesture matrix at 390x844 + 1024x768 both orientations
+  screenshot.mjs           PR evidence shots (written to /tmp, never the repo tree)
 Dockerfile                 nginx-unprivileged, static, /healthz
 nginx.conf                 no-store for our files, gzip, /healthz
 .woodpecker/lint.yaml      wp-woodpecker-lint gate
+.woodpecker/test.yaml      node --test on PRs and master
 .woodpecker/build.yaml     build+push, then wp-kustomize-deploy into home-ops
 ```
 
@@ -256,11 +269,15 @@ Design rules:
 
 ## Testing strategy
 
-1. **`node --test` on pure modules** (`tools/model.test.mjs`): seeded RNG reproducibility, palette
-   constraints, chooser weighting + no-repeat, hype rise/decay curves, flash governor caps,
-   exit-combo state machine (in-order, timeout, out-of-order, interrupted), gamepad mapping,
-   emoji-pack fallback, audio scheduler timing against a mock `AudioContext`
-   (pattern borrowed from `bench-chroma-rush/tools/mockaudio.mjs`). Fast, no browser.
+1. **`node --test` on pure modules** — landed as seven suites (`tools/{scaffold,model,render,audio,
+   emoji,ui,integration}.test.mjs`, 132 tests, all green in CI via `.woodpecker/test.yaml`):
+   seeded RNG reproducibility, palette constraints, chooser weighting + no-repeat, hype rise/decay
+   curves, flash governor caps (the ≤3/s assertion lives in `tools/model.test.mjs`: "governor:
+   enforces BOTH the count cap and the minimum gap" and friends), exit-combo state machine
+   (in-order, timeout, out-of-order, interrupted), gamepad mapping, emoji-pack fallback, audio
+   scheduler timing against a mock `AudioContext` (pattern borrowed from
+   `bench-chroma-rush/tools/mockaudio.mjs`), plus the DOM/UI factories driven through `stub.mjs`
+   and the end-to-end integration wiring. Fast, no browser.
 2. **Headless smoke** (`tools/smoke.mjs` against `chromium.dev.initialed85.cc` `/eval` +
    `/screenshot`, or Playwright if that service can't do WebGL): page boots with zero console
    errors, canvas has a WebGL context, 500 synthetic inputs raise the active particle count and the
@@ -276,6 +293,8 @@ Design rules:
 Exactly the `bench-chroma-rush` pattern, which is proven:
 
 - **`.woodpecker/lint.yaml`** — `initialed85/wp-woodpecker-lint` gate.
+- **`.woodpecker/test.yaml`** — `node --test tools/*.test.mjs` on PRs and master (the unit suites
+  must be green before a build can run).
 - **`.woodpecker/build.yaml`** — step 1 builds on `beefcake-ci-1`'s own dockerd
   (`DOCKER_HOST: tcp://docker-beefcake-ci-1:2375`) and pushes
   `docker.io/initialed85/bench-mash-frontend:{<git sha>,latest}` using the native `dockerhub`
@@ -327,12 +346,24 @@ Exactly the `bench-chroma-rush` pattern, which is proven:
 | image name | `docker.io/initialed85/bench-mash-frontend` | Ed's `-[component]` convention |
 | cluster/host | home-dev, `mash.dev.initialed85.cc`, namespace `mash` | matches the other bench apps |
 
-## Open questions (small; decide in-ticket, do not stall on them)
+## Open questions — all resolved (ticket #10, 2026-12-21)
 
-- Exact combo count for "big events" (8?) and the hype decay half-life (~2.5s?) — tune by feel in
-  a real browser, then write the tuned numbers back into this file.
-- Whether the ambient attract-mode bursts should be seedable independently of input bursts (yes if
-  it costs nothing, no if it complicates the RNG).
-- Whether to add a PWA manifest + service worker for offline "add to home screen". Nice, not
-  required; do it only if it stays under ~40 lines.
-- Whether the 2D fallback renderer is ever needed. Ask the smoke test before writing it.
+- **Big-event combo count and hype half-life: 8 combos / 2.5s, tuned by feel in ticket #7 and
+  confirmed against the live build in #10.** `TUNING.SPECTACLE_EVERY = 8`,
+  `TUNING.HYPE_HALF_LIFE_MS = 2500`, plus a glue-level `SPECTACLE_MIN_GAP_MS = 2500` between
+  spectacles in `src/main.js` so a masher can't machine-gun the audio riser. Written back into
+  "The experience" above.
+- **Attract-mode seedability: yes — it cost nothing.** Shipped in #7 as its own RNG fork,
+  `showRng.fork('attract')` (`src/main.js` tickAttract): a `?seed=` replay reproduces the ambient
+  bursts too, and attract inputs never pass through `state.onInput`, so ambient bursts can't pump
+  the hype meter.
+- **PWA manifest + service worker: no.** A manifest wants an icon and an icon is a binary asset —
+  forbidden by the zero-assets rule that keeps the repo code-only. iOS already has the
+  look-fullscreen path via `apple-mobile-web-app-*` meta tags, and offline play is meaningless for
+  a live toy whose image is sha-tagged; a service worker would only add stale-cache risk. Revisit
+  only if Ed asks for an offline kiosk build.
+- **2D fallback renderer: no.** The smoke test (#8, re-run for #10) shows WebGL2 everywhere we
+  test — SwiftShader headless and real GPUs in the field — and the no-WebGL path already keeps the
+  page alive with a single `console.warn` (the smoke test asserts exactly that warn and that the
+  frame counter stays 0). DESIGN always said: do not spend a ticket on a second renderer unless
+  the smoke test says we need it. It doesn't.
