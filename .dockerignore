@@ -1,0 +1,14 @@
+# Only index.html, style.css, src/, vendor/ and nginx.conf belong in the image (see Dockerfile).
+# Everything below is repo scaffolding: docs, dev tooling, tests, CI config, git metadata.
+.git
+.github
+.pi
+.woodpecker
+tools
+README.md
+DESIGN.md
+AGENTS.md
+Dockerfile
+.dockerignore
+*.log
+node_modules

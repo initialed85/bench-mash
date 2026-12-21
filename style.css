@@ -1,0 +1,121 @@
+/* MASH — full-bleed shell.
+ *
+ * The browser fights a toddler's input: double-tap zoom, swipe back, long-press callouts,
+ * pull-to-refresh. Everything that can be suppressed in CSS is suppressed here; the rest is
+ * handled with preventDefault in src/main.js and src/input/. See DESIGN.md "Mobile and tablet".
+ *
+ * Layout is 100dvh (not 100vh — iOS Safari's dynamic toolbars), the body is position:fixed so
+ * nothing can scroll or rubber-band, and safe-area insets are exposed as variables so the
+ * corner-hold exit affordance and the parent panel can dodge notches and home indicators.
+ */
+:root{
+  --bg:#07060f;
+  --ink:#f4f7ff;
+  --muted:#93a2c4;
+  --mag:#ff3ea5;
+  --cyan:#42e8ff;
+  --lime:#b6ff3d;
+  --amber:#ffcf3d;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+
+  /* notch / home-indicator insets; 0 where the platform reports none */
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-right:env(safe-area-inset-right,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  --safe-left:env(safe-area-inset-left,0px);
+}
+
+*{box-sizing:border-box}
+
+html,body{
+  margin:0;padding:0;
+  height:100%;
+  /* 100dvh tracks the *dynamic* viewport; 100vh would sit under the iOS toolbar */
+  height:100dvh;
+  overflow:hidden;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--font);
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
+
+body{
+  position:fixed;inset:0;
+  width:100%;
+  /* no scroll, no rubber-band, no pinch-zoom, no text selection, no long-press callout */
+  touch-action:none;
+  overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent;
+  /* the show is the whole device: no cursor, no focus ring on the canvas */
+  cursor:default;
+}
+
+/* No scrollbars, ever — including the WebKit ones a fixed body can still spawn. */
+::-webkit-scrollbar{width:0;height:0;display:none}
+html{scrollbar-width:none}
+
+#stage{
+  position:fixed;inset:0;
+  width:100%;height:100%;
+  display:block;
+  background:var(--bg);
+  /* the renderer owns the pixels; the browser must not composite a selection over them */
+  outline:none;
+}
+
+/* Screen-reader text for the aria-hidden canvas. Visually gone, still in the a11y tree. */
+.sr-only{
+  position:absolute;width:1px;height:1px;margin:-1px;padding:0;
+  overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0;
+}
+
+/* ---- splash -------------------------------------------------------------
+ * One tap. Browsers require a user gesture for both fullscreen and audio, so this overlay is
+ * the honest gesture: tap anywhere -> requestFullscreen (best effort) -> resume audio -> show.
+ * It is pure CSS, so first paint does not wait on the renderer (DESIGN.md perf budget).
+ */
+#splash{
+  position:fixed;inset:0;z-index:10;
+  display:grid;place-items:center;
+  padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background:radial-gradient(120% 120% at 50% 40%,#150f2e 0%,var(--bg) 70%);
+  transition:opacity .35s ease;
+}
+#splash[hidden]{display:none}
+#splash.gone{opacity:0;pointer-events:none}
+
+.splash-inner{text-align:center}
+
+.wordmark{
+  margin:0;
+  font-size:clamp(48px,16vw,180px);
+  font-weight:900;
+  letter-spacing:.06em;
+  line-height:1;
+  background:linear-gradient(100deg,var(--cyan),var(--lime) 40%,var(--amber) 62%,var(--mag));
+  -webkit-background-clip:text;background-clip:text;
+  color:transparent;
+  filter:drop-shadow(0 0 28px rgba(66,232,255,.45)) drop-shadow(0 0 70px rgba(255,62,165,.35));
+  animation:breathe 2.6s ease-in-out infinite;
+}
+@keyframes breathe{50%{transform:scale(1.035)}}
+
+.hint{
+  margin:1.1em 0 0;
+  font-size:clamp(13px,2.4vw,20px);
+  letter-spacing:.32em;
+  text-transform:uppercase;
+  color:var(--muted);
+  animation:nudge 1.8s ease-in-out infinite;
+}
+@keyframes nudge{50%{opacity:.45}}
+
+/* Respect the user: a reduced-motion preference stops the idle animation, but the splash
+ * still has to be dismissable, so it does not become a stuck overlay. */
+@media (prefers-reduced-motion:reduce){
+  .wordmark,.hint{animation:none}
+  #splash{transition:none}
+}
