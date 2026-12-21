@@ -20,10 +20,14 @@ python3 -m http.server 8765   # or just this
 ## Test it
 
 ```bash
-node --test tools/            # pure-module tests: rng, palette, chooser, governor, exit combo, audio scheduler
+node --test tools/*.test.mjs  # scaffold + shell invariants; later tickets add rng, palette, governor, exit combo, scheduler
 node tools/smoke.mjs          # headless boot + input smoke (chromium.dev), writes screenshots
 node tools/soak.mjs           # 10k input events, checks fps + heap
 ```
+
+Pass the test files, not the directory: `node --test tools/` does not expand directories on this
+Node build (v22.23.4 — it tries to `require()` the directory and dies with MODULE_NOT_FOUND).
+`smoke.mjs` and `soak.mjs` land with the renderer and safety tickets.
 
 ## Play
 

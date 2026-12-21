@@ -1,0 +1,43 @@
+<!doctype html>
+<!--
+  MASH — shell. No build step: this file, style.css and src/ are served verbatim.
+  Every asset is generated at runtime (emoji glyphs from the system font, glow sprites from
+  canvas gradients, audio synthesised), so there are no image or sample files to load.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- user-scalable=no + maximum-scale=1 kill double-tap zoom; style.css kills the rest
+     (touch-action, overscroll-behavior, user-select, -webkit-touch-callout) and main.js
+     prevents gesturestart on iOS. See DESIGN.md "Mobile and tablet". -->
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07060f">
+<meta name="color-scheme" content="dark">
+<!-- iOS has no Fullscreen API: look fullscreen via CSS instead, and stay legible when added
+     to the home screen. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="MASH — a fullscreen sensory toy. Touch it and the world reacts.">
+<title>MASH</title>
+<!-- inline SVG favicon: keeps the zero-external-asset rule while giving the tab a mark -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2307060f'/%3E%3Ccircle cx='11' cy='12' r='6' fill='%23ff3ea5'/%3E%3Ccircle cx='21' cy='12' r='6' fill='%2342e8ff' opacity='.85'/%3E%3Ccircle cx='16' cy='22' r='6' fill='%23b6ff3d' opacity='.85'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<canvas id="stage" aria-hidden="true"></canvas>
+<!-- the canvas is aria-hidden; this is its text alternative (DESIGN.md "Exit and the parent panel") -->
+<p id="stage-desc" class="sr-only">MASH is a fullscreen light and colour toy. Press any key, or tap
+and drag, to make it react. Hold the top-left corner to open the grown-up panel.</p>
+
+<div id="splash">
+  <div class="splash-inner">
+    <h1 class="wordmark">MASH</h1>
+    <p class="hint">tap anywhere</p>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
