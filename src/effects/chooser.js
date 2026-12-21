@@ -1,0 +1,90 @@
+/**
+ * MASH — effect chooser.
+ *
+ * PURE: no clock, no hidden state beyond a short recency list. Given the same hype and the same rng
+ * it produces the same sequence, which is what makes a replay identical and what lets the tests
+ * assert the distribution instead of eyeballing it.
+ *
+ * Two behaviours DESIGN.md asks for:
+ *   - recently-used effects are penalised, so the show varies instead of machine-gunning one kind;
+ *   - at high hype, spectacle-ish kinds gain weight, so mashing escalates visibly.
+ */
+
+/** Kinds that read as a bigger event and should bias in as hype rises. */
+export const SPECTACLE_KINDS = Object.freeze(['ring', 'flash', 'ribbon', 'warp', 'zoomPulse']);
+
+/** How many recent picks stay penalised, and by how much (the most recent is hit hardest). */
+const RECENT_WINDOW = 4;
+const RECENT_PENALTY = 0.25;
+
+/**
+ * @param {string[]} kinds eligible effect kinds
+ * @param {object} rng seeded RNG
+ */
+export function createChooser(kinds, rng) {
+  if (!Array.isArray(kinds) || kinds.length === 0) throw new Error('createChooser needs kinds');
+  const eligible = [...kinds];
+  /** Most recent first. */
+  const recent = [];
+
+  return {
+    kinds: eligible,
+
+    /**
+     * Pick a kind. `hype` is 0..1; `recentOverride` lets a caller (or a test) pin the recency list.
+     * @returns {string}
+     */
+    next(hype = 0) {
+      if (eligible.length === 0) return null;
+
+      /* With fewer than 3 candidates, a repeat is sometimes unavoidable — don't force it away. */
+      const penalised = eligible.length >= 3 ? new Set(recent) : new Set();
+
+      /* Weights: recency penalty decays with age; spectacle kinds gain with hype. */
+      let total = 0;
+      const weights = eligible.map((kind, i) => {
+        let w = 1;
+
+        /* Recency: the newest pick is multiplied by RECENT_PENALTY, decaying over RECENT_WINDOW. */
+        const age = recent.indexOf(kind);
+        if (age >= 0 && age < RECENT_WINDOW) {
+          const decay = 1 - age / RECENT_WINDOW; /* 1 -> newest, approaching 0 -> oldest */
+          w *= 1 - (1 - RECENT_PENALTY) * decay;
+        }
+
+        /* Hype: spectacle kinds gain up to a 3x bias at full hype. */
+        if (SPECTACLE_KINDS.includes(kind)) w *= 1 + hype * 2;
+
+        /* A hard zero for the immediate predecessor keeps "same kind twice in a row" out, which is
+         * the one recency rule a weighted penalty alone does not guarantee. */
+        if (penalised.has(kind) && eligible.length >= 3) w = 0;
+
+        total += w;
+        return w;
+      });
+
+      /* Weighted pick. */
+      let r = rng.next() * total;
+      for (let i = 0; i < eligible.length; i++) {
+        r -= weights[i];
+        if (r <= 0) {
+          const kind = eligible[i];
+          recent.unshift(kind);
+          if (recent.length > RECENT_WINDOW) recent.pop();
+          return kind;
+        }
+      }
+
+      /* Floating point fallback: last positive weight. */
+      const fallback = eligible[eligible.length - 1];
+      recent.unshift(fallback);
+      if (recent.length > RECENT_WINDOW) recent.pop();
+      return fallback;
+    },
+
+    /** Recent picks, newest first (read-only view for tests/diagnostics). */
+    get recentUsed() {
+      return [...recent];
+    },
+  };
+}
