@@ -91,13 +91,23 @@ async function main() {
       `${gl.canvasCtx || 'none'} via ${gl.rendererString || '?'}`);
 
     /* ---- 500 synthetic inputs: particles + hype must rise ------------------------------------ */
+    /* Sample the particle count DURING the run: a burst's sprites live ~0.4-1.4s, so an
+     * end-of-run snapshot can legitimately catch zero of them alive (observed: 48->0 on a
+     * passing run). The peak during mashing is the honest "inputs raise the count" signal. */
     const before = await snapshot(page);
     await startMash(page, { count: INPUT_COUNT, intervalMs: 60, pointerEvery: 3 });
-    await waitMashDone(page, (INPUT_COUNT / 1000) * 60 * 1000 + 60_000);
-    const after = await snapshot(page);
+    let peakParticles = before.particles;
+    let after = before;
+    const inputDeadline = Date.now() + (INPUT_COUNT / 1000) * 60 * 1000 + 60_000;
+    while (Date.now() < inputDeadline) {
+      after = await snapshot(page);
+      peakParticles = Math.max(peakParticles, after.particles);
+      if (await page.evaluate(() => !!window.__mashDrive.finished)) break;
+      await sleep(200);
+    }
     record('inputs',
-      after.particles > before.particles && after.hype > before.hype && after.combo > 0,
-      `${INPUT_COUNT} inputs: particles ${before.particles}->${after.particles}, ` +
+      peakParticles > before.particles && after.hype > before.hype && after.combo > 0,
+      `${INPUT_COUNT} inputs: particles peak ${peakParticles} (baseline ${before.particles}), ` +
       `hype ${before.hype.toFixed(3)}->${after.hype.toFixed(3)}, combo=${after.combo}`);
 
     /* ---- soak: fps >= 45 OR adaptive quality steps down -------------------------------------- */
