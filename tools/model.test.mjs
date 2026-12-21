@@ -313,6 +313,41 @@ test('governor: reset clears history', () => {
 
 /* ---- 6. spawn budget and pool invariants ---- */
 
+test('model: the DEFAULT session state spawns — palette is an index, not an object', () => {
+  /* Regression: state.palette defaults to the index 0 (state.js), and a bare ?? chain passes 0
+   * through to colorAt, which reads .stops off a number. Every other model test injects an object
+   * palette, which masked this; the exported default state is what the integration wires in. */
+  const s = createState();
+  assert.equal(s.palette, 0, 'the default palette must stay an index');
+  const model = createModel(s, createRng('default-state'));
+
+  model.push({ kind: 'burst', x: 0.5, y: 0.5, t: 0 });
+  const emitted = model.update(1000 / 60, 0);
+  assert.ok(emitted > 0, 'a burst through the default state must spawn');
+  assert.ok(model.liveCount > 0);
+
+  /* The index must resolve to the curated palette, not a fallback: the burst spawned at t=0, so
+   * every particle there carries colorAt(PALETTES[0], 0) converted to RGB. Checked before any
+   * other kind spawns, because the live array shuffles as particles die. */
+  const p = model.liveAt(0);
+  assert.ok(p, 'a live particle to inspect');
+  const c0 = colorAt(PALETTES[0], 0);
+  const expected = hslToRgb(c0.h, c0.s, c0.l);
+  assert.ok(
+    Math.abs(p.r - expected.r) < 1e-9 && Math.abs(p.g - expected.g) < 1e-9 && Math.abs(p.b - expected.b) < 1e-9,
+    `particle colour must come from the resolved palette: got ${p.r},${p.g},${p.b}, want ${expected.r},${expected.g},${expected.b}`,
+  );
+
+  /* Every built-in kind must survive the default state too (shake/warp spawn zero particles but
+   * still run shape(), and flash goes through the governor). */
+  let t = 1000;
+  for (const kind of EFFECT_KINDS) {
+    model.force(kind, { x: 0.5, y: 0.5 }, t);
+    model.update(1000 / 60, t);
+    t += 1000;
+  }
+});
+
 test('model: pool is fixed-size, recycles, and never grows past the cap', () => {
   const s = createState({ palette: PALETTES[0] });
   const model = createModel(s, createRng('pool'));

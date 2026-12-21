@@ -17,7 +17,7 @@
  */
 
 import { TUNING } from '../state.js';
-import { colorAt, hslToRgb } from '../palette.js';
+import { PALETTES, colorAt, hslToRgb } from '../palette.js';
 import { createFlashGovernor } from './governor.js';
 import { createChooser } from './chooser.js';
 import * as burst from './burst.js';
@@ -191,7 +191,7 @@ export function createModel(state, rng) {
         }
         p.x += p.vx * dtS;
         p.y += p.vy * dtS;
-        p.spin += 0; /* spin is per-particle and renderer-owned for now */
+        /* spin is per-particle and renderer-owned for now; the model never integrates it. */
       }
 
       return emitted;
@@ -211,7 +211,10 @@ export function createModel(state, rng) {
       const until = cooldownUntil.get(kind) ?? 0;
       if (t < until) return 0;
 
-      const out = {};
+      /* Shared scratch: every built-in shape() fully overwrites the fields the model reads
+       * (count/life/size/drag/gravity/curl/speed), so reuse keeps the frame loop allocation-free.
+       * A registered custom kind must likewise set every field it expects to be read. */
+      const out = _outScratch;
       handler.shape(state, rng, event, out);
 
       /* Flash is the only kind the governor gates, and it gates it HERE — one enforcement point. */
@@ -238,8 +241,16 @@ export function createModel(state, rng) {
         const p = pool[idx];
         const angle = (n / Math.max(1, want)) * Math.PI * 2 + rng.next() * 0.2;
 
-        /* Colour from the live palette at this instant (shared scratch, no allocation). */
-        const c = colorAt(state.paletteObj ?? state.palette ?? { stops: [{ h: 200, s: 90, l: 60 }] }, t);
+        /* Colour from the live palette at this instant (shared scratch, no allocation).
+         * state.palette is an INDEX into PALETTES (see state.js) — resolve it here. A bare ??
+         * chain would pass the index 0 straight through (0 is not nullish) and colorAt would
+         * read .stops off a number: the default session state must work, not just injected ones. */
+        const pal = state.paletteObj
+          ?? (typeof state.palette === 'number'
+            ? (PALETTES[state.palette % PALETTES.length] ?? PALETTES[0])
+            : state.palette)
+          ?? PALETTES[0];
+        const c = colorAt(pal, t);
         const rgb = hslToRgb(c.h, c.s, c.l, _rgbScratch);
 
         p.x = event.x ?? 0.5;
@@ -299,6 +310,8 @@ export function createModel(state, rng) {
   const pending = [];
   /** Shared colour scratch so per-particle colouring never allocates. */
   const _rgbScratch = { r: 0, g: 0, b: 0 };
+  /** Shared spawn-params scratch, reused across _spawnFor calls (see there for the contract). */
+  const _outScratch = {};
 
   return model;
 }

@@ -171,14 +171,16 @@ function clamp01(v) {
 }
 
 /**
- * A router that owns per-pointer memory (last position, hold timing) but no clock of its own.
+ * A router that owns per-pointer memory (last position, press time) but no clock of its own.
  *
- * `onEvent` is called with each normalised event; main.js wires that to model.push(). Holding a
- * pointer past HOLD_MS produces a 'hold' event once, not per frame.
+ * `onEvent` is called with each normalised event; main.js wires that to model.push(). The router
+ * does NOT emit 'hold' events: hold detection (DESIGN.md's sustained emitter) is owned by the
+ * caller, which has the clock and the panel state — the router exposes per-pointer `downAt` via
+ * `pointerState(id)` so the caller can decide when a hold is due. 'hold' stays in EVENT_KINDS
+ * because the model and the audio/panel tickets listen for it; the router is simply not its source.
  */
 export function createRouter(opts = {}) {
   const onEvent = opts.onEvent ?? (() => {});
-  const holdMs = opts.holdMs ?? 300;
   const pointers = new Map();
 
   const router = {

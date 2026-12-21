@@ -115,10 +115,6 @@ export function createHoldTrigger(opts = {}) {
     get fired() {
       return fired;
     },
-    /** How long the hold has been running, or 0. */
-    get heldFor() {
-      return heldSince === null ? 0 : 0;
-    },
     reset() {
       heldSince = null;
       fired = false;
