@@ -550,7 +550,9 @@ function showInput(e, t) {
     checkBigEvent(t);
   }
   synth.blip(state.combo);
-  model.push(e);
+  /* The model is only null through the setModel debug seam; an event arriving in that window must
+   * not throw out of the handler. */
+  if (model) model.push(e);
 }
 
 function onShowKey(e) {
@@ -634,7 +636,9 @@ for (let i = 0; i < HOLD_SLOTS; i++) holdSlots.push({ active: false, id: -1, x: 
 
 /* Pooled hold-emitter events: round-robin so two slots firing in the same frame get distinct
  * objects; the model drains `pending` every frame, so reuse across frames is safe. */
-const HOLD_POOL = 4;
+/* One pooled event per hold slot: at most HOLD_SLOTS can fire in a frame, so a smaller pool would
+ * alias two same-frame emissions onto one object. */
+const HOLD_POOL = HOLD_SLOTS;
 const holdEvents = [];
 for (let i = 0; i < HOLD_POOL; i++) holdEvents.push({ kind: 'ribbon', x: 0.5, y: 0.5, t: 0, strength: 0.7 });
 let holdEventIdx = 0;
@@ -836,21 +840,42 @@ let leanY = 0;
  * Weighted-random spectacle pick, excluding the immediately previous one. Exported for the
  * integration tests (it is the only genuinely new pure logic in this file).
  */
+/* Hype tilts the director toward the louder spectacles (mirroring the model's own chooseSpectacle
+ * bias); the quieter ones keep their base weight so a calm show still gets variety. */
+function spectacleWeight(i, hype) {
+  const n = SPECTACLE_NAMES[i];
+  const loud = n === 'emojiStorm' || n === 'megaRing' || n === 'warpSurge';
+  return SPECTACLE_WEIGHTS[i] * (loud ? 1 + hype * 0.6 : 1);
+}
+
 export function pickSpectacle(rng, hype, recent) {
   const names = SPECTACLE_NAMES;
+  const h = hype < 0 ? 0 : hype > 1 ? 1 : hype;
   let total = 0;
   for (let i = 0; i < names.length; i++) {
     if (recent && recent.length > 0 && i === recent[0]) continue;
-    total += SPECTACLE_WEIGHTS[i];
+    total += spectacleWeight(i, h);
   }
   if (total <= 0) return 0;
   let r = rng.next() * total;
   for (let i = 0; i < names.length; i++) {
     if (recent && recent.length > 0 && i === recent[0]) continue;
-    r -= SPECTACLE_WEIGHTS[i];
+    r -= spectacleWeight(i, h);
     if (r <= 0) return i;
   }
   return names.length - 1;
+}
+
+/**
+ * Swap the emoji pack on a palette-swap spectacle. maybeSwapPack() returns null when its chance
+ * (or its rejection sampling) declines, and layer.swapPack(null) coerces to pack 0 through its
+ * Number.isInteger guard — silently resetting the animals, the exact glitch this swap exists to
+ * avoid. Only swap on a real integer. Exported so the regression test can drive the seam.
+ */
+export function swapPackSafely(layer, rng, chance) {
+  const next = maybeSwapPack(rng, layer.packIndex, chance);
+  if (next !== null) layer.swapPack(next);
+  return next;
 }
 
 function checkBigEvent(t) {
@@ -891,8 +916,9 @@ function fireSpectacle(t) {
       const idx2 = PALETTES.indexOf(next);
       if (idx2 >= 0) state.palette = idx2;
       syncPaletteObj();
-      /* The pack swaps with it — a new palette with the same animals would read as a glitch. */
-      emojiLayer.swapPack(maybeSwapPack(packRng, emojiLayer.packIndex, 0.6));
+      /* The pack swaps with it — a new palette with the same animals would read as a glitch.
+       * swapPackSafely declines cleanly when maybeSwapPack() returns null (see its docstring). */
+      swapPackSafely(emojiLayer, packRng, 0.6);
       model.force('ring', { x: 0.5, y: 0.5 }, t);
       break;
     }
@@ -928,6 +954,9 @@ function startCascade(t) {
 }
 
 function tickCascade(t) {
+  /* Paused while the panel damps the show: an in-flight cascade finishes on resume rather than
+   * raining rings behind the panel. */
+  if (damped) return;
   if (!cascade.active) return;
   if (t < cascade.nextAt) return;
   cascade.nextAt = t + CASCADE_STEP_MS;

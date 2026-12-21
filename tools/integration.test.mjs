@@ -22,7 +22,22 @@ import assert from 'node:assert/strict';
 
 import { installDom } from './stub.mjs';
 import { createRng } from '../src/rng.js';
+import { createEmojiLayer } from '../src/effects/emoji.js';
 import { createParticleBuffers, syncParticles, syncEmojiLayer } from '../src/render/particles.js';
+
+/** A deterministic rng stand-in; override `chance`/`int` to steer maybeSwapPack. */
+function mkRng(over = {}) {
+  return {
+    next: () => 0.5,
+    range: (a) => a,
+    int: () => 0,
+    pick: (a) => a[0],
+    chance: () => false,
+    fork: () => mkRng(over),
+    seed: 1,
+    ...over,
+  };
+}
 
 /* Boot the show once, against a seeded URL, before any test runs. */
 const dom = installDom({ search: '?seed=4242' });
@@ -171,6 +186,25 @@ test('syncParticles routes a numeric emoji kind to the emoji mesh via the resolv
   assert.equal(buffers.counts.particles, 0, 'an emoji-kind particle must not land in the particle mesh');
   assert.equal(buffers.counts.emoji, 1);
   assert.equal(buffers.eglyph[0], 42);
+});
+
+/* -------------------------------------------------------------------------------------------- */
+/* paletteSwap pack safety — the reviewer's blocking defect (PR #10)                             */
+
+test('paletteSwap never resets the pack when the swap declines (null)', () => {
+  const layer = createEmojiLayer({ rng: createRng(1), atlas: null, packIndex: 3 });
+  /* chance:false makes maybeSwapPack return null; the old unconditional swapPack(null) coerced to
+   * pack 0 here, silently resetting the animals. */
+  const result = main.swapPackSafely(layer, mkRng({ chance: () => false }), 0.6);
+  assert.equal(result, null);
+  assert.equal(layer.packIndex, 3, 'a declined swap must leave the pack untouched');
+});
+
+test('paletteSwap swaps the pack when the swap succeeds', () => {
+  const layer = createEmojiLayer({ rng: createRng(1), atlas: null, packIndex: 3 });
+  const result = main.swapPackSafely(layer, mkRng({ chance: () => true, int: () => 1 }), 0.6);
+  assert.equal(result, 1);
+  assert.equal(layer.packIndex, 1, 'a successful swap must move to the drawn pack');
 });
 
 /* -------------------------------------------------------------------------------------------- */
