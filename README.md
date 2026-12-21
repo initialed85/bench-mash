@@ -25,6 +25,9 @@ node tools/smoke.mjs          # headless smoke + perf verification (ticket 8): b
 node tools/screenshot.mjs     # PR evidence shots -> /tmp/mash-shots (kept out of the repo tree: the asset scan forbids pngs)
 ```
 
+Pass the test files, not the directory: `node --test tools/` does not expand directories on this
+Node build (v22.23.4 — it tries to `require()` the directory and dies with MODULE_NOT_FOUND).
+
 `smoke.mjs`/`screenshot.mjs` drive a real headless chromium (playwright + the cached
 chromium-1255 build; SwiftShader gives real webgl2). playwright is not installed into this repo —
 scaffold tests forbid package.json/node_modules — so it is resolved from `$MASH_PLAYWRIGHT` or
