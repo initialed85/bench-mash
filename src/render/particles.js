@@ -76,9 +76,37 @@ export function createParticleBuffers(opts = {}) {
   };
 }
 
-/** Read a particle's colour into the shared scratch. Accepts either an `{h,s,l}` object or the
- *  three loose fields, because #4's frozen field set names the data but not its shape, and I would
- *  rather absorb that here than have the model reshape for me. */
+/**
+ * RGB [0,1] -> HSL in the shader's units: h in [0,1] (the particle fragment shader's hsl2rgb
+ * multiplies by 6 and wraps), s and l in [0,1]. Allocation-free: writes into the given scratch.
+ *
+ * Why this exists: #4's model resolves the live palette to RGB at spawn time (`p.r/p.g/p.b`), and
+ * the GPU path wants HSL because the shader converts back to RGB itself. Without this bridge every
+ * model particle read as grey (all three HSL fields defaulting to 0) — ticket 7's reconciliation.
+ */
+function rgbToHsl(r, g, b, out) {
+  const max = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  const min = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  const l = (max + min) * 0.5;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+  }
+  out.h = h;
+  out.s = s;
+  out.l = l;
+  return out;
+}
+
+/** Read a particle's colour into the shared scratch. Accepts an `{h,s,l}` object, the three loose
+ *  fields, or #4's packed RGB (`p.r/p.g/p.b`), because #4's frozen field set names the data but not
+ *  its shape, and I would rather absorb that here than have the model reshape for me. */
 function readColour(p) {
   const c = p.colour || p.color;
   if (c && typeof c === 'object') {
@@ -86,6 +114,11 @@ function readColour(p) {
     colourScratch.s = c.s ?? 0;
     colourScratch.l = c.l ?? 0.5;
     return colourScratch;
+  }
+  /* #4's model carries packed RGB (palette HSL -> rgb at spawn). Convert to the shader's HSL.
+   * Checked before the loose fields so a model particle never falls through to grey. */
+  if (typeof p.r === 'number' && typeof p.g === 'number' && typeof p.b === 'number') {
+    return rgbToHsl(p.r, p.g, p.b, colourScratch);
   }
   colourScratch.h = p.hue ?? 0;
   colourScratch.s = p.sat ?? 0;
@@ -167,6 +200,45 @@ export function syncParticles(model, buffers, opts) {
 
   counts.particles = n;
   counts.emoji = e;
+  return counts;
+}
+
+/**
+ * Copy the emoji layer's dense live range into the emoji buffers.
+ *
+ * Emoji do NOT travel through the model's pool: `src/effects/emoji.js` keeps its own SoA store —
+ * one contiguous live range, its own integration, its own glyph assignment from the atlas — and
+ * this is the only bridge from that store to the GPU side. The registered `emoji` effect handler
+ * spawns into the layer and returns count 0 to the model (see main.js), so `syncParticles` never
+ * sees an emoji-kind particle in this show; call this AFTER it, since the layer owns `counts.emoji`.
+ *
+ * Same world transform as `syncParticles` — normalised [0,1], y=0 at the BOTTOM (the renderer's
+ * convention, pinned by render.test.mjs; main.js flips the router's y=0-at-top before pushing) —
+ * so both instanced meshes agree on where the toddler's finger is.
+ *
+ * @param {object} layer a `createEmojiLayer()` store (or a test double with the same fields)
+ * @param {object} buffers from `createParticleBuffers`
+ * @param {{worldWidth:number, worldHeight:number}} view same extents as `syncParticles`
+ * @returns {object} `buffers.counts`, mutated in place
+ */
+export function syncEmojiLayer(layer, buffers, view) {
+  const counts = buffers.counts;
+  const ecap = buffers.emojiCap;
+  const n = Math.min(layer.liveCount | 0, ecap);
+
+  for (let i = 0; i < n; i++) {
+    const maxLife = layer.maxLife[i] > 0 ? layer.maxLife[i] : 1;
+    const life01 = layer.life[i] / maxLife;
+    const b = i * 2;
+    buffers.epos[b] = ((layer.x[i] ?? 0) - 0.5) * view.worldWidth;
+    buffers.epos[b + 1] = ((layer.y[i] ?? 0) - 0.5) * view.worldHeight;
+    buffers.escale[i] = layer.scale[i];
+    buffers.espin[i] = layer.rot[i];
+    buffers.eglyph[i] = layer.glyph[i];
+    buffers.elife[i] = life01 < 0 ? 0 : life01 > 1 ? 1 : life01;
+  }
+
+  counts.emoji = n;
   return counts;
 }
 
