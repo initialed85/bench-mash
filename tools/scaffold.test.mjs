@@ -56,10 +56,15 @@ test('src/ and index.html import nothing but relative paths and the vendored thr
     const body = read(f)
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, '');
-    /* Anchored to statement position, so a specifier can only come from an actual import/export.
-     * Both the static form and a dynamic `import('...')` are covered. */
+    /* Anchored to statement position, and the quoted text must actually be a module reference:
+     * `from '...'` on an import/re-export statement, a bare `import '...'` side-effect import, or
+     * `import('...')` dynamic. The earlier form grabbed any quoted string on an import/export line,
+     * so `export const EFFECT = { kind: 'burst', ... }` — a string literal inside an export object,
+     * not an import — tripped it. That false positive was red on master (CI never runs these suites);
+     * ticket 7's integration surfaced it. The corrected form still flags every real bare/npm import. */
     const specifiers = [
-      ...body.matchAll(/^\s*(?:import|export)\b[^\n]*?['"]([^'"]+)['"]/gm),
+      ...body.matchAll(/^\s*(?:import|export)\b[^\n]*?\bfrom\s*['"]([^'"]+)['"]/gm),
+      ...body.matchAll(/^\s*import\s*['"]([^'"]+)['"]/gm),
       ...body.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]/g),
     ].map((m) => m[1]);
     for (const s of specifiers) {

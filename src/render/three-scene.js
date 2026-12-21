@@ -82,7 +82,6 @@ const EMOJI_VERT = /* glsl */`
   attribute float iSpin;
   attribute float iGlyph;
   attribute float iLife;
-  uniform float uAtlasCells;
   varying vec2 vUv;
   varying float vGlyph;
   varying float vLife;
@@ -103,17 +102,20 @@ const EMOJI_VERT = /* glsl */`
 
 const EMOJI_FRAG = /* glsl */`
   uniform sampler2D uAtlas;
-  uniform float uAtlasCells;
+  uniform vec2 uAtlasGrid;
   varying vec2 vUv;
   varying float vGlyph;
   varying float vLife;
 
   void main() {
-    /* glyph index -> cell offset in the atlas grid; one texture, one draw call, no texture swaps */
+    /* glyph index -> cell offset in the atlas grid; one texture, one draw call, no texture swaps.
+     * The grid is a vec2 because the tofu-fallback atlas is not square (six shapes bake 3x2), and
+     * v is flipped here to pair with texture.flipY = false on the CanvasTexture — together those
+     * keep every glyph upright and its row correct (see src/render/emoji-atlas.js header). */
     float idx = floor(vGlyph + 0.5);
-    float col = mod(idx, uAtlasCells);
-    float row = floor(idx / uAtlasCells);
-    vec2 cellUv = (vUv + vec2(col, row)) / uAtlasCells;
+    float col = mod(idx, uAtlasGrid.x);
+    float row = floor(idx / uAtlasGrid.x);
+    vec2 cellUv = (vec2(vUv.x, 1.0 - vUv.y) + vec2(col, row)) / uAtlasGrid;
     vec4 tex = texture2D(uAtlas, cellUv);
     if (tex.a < 0.02) discard;
     gl_FragColor = vec4(tex.rgb, tex.a * vLife);
@@ -259,12 +261,16 @@ export function buildSceneGraph(deps) {
   emojiGeo.setAttribute('iLife', new THREE.InstancedBufferAttribute(buffers.elife, 1));
   emojiGeo.instanceCount = 0;
 
-  /* 4x4 atlas cells by default; #6 owns the atlas itself and tells us the grid it used. */
+  /* #6 owns the atlas itself and tells us the grid it used. A scalar `atlasCells` still works for
+   * square atlases, but the vec2 is what the shader needs: the tofu fallback bakes 3x2. */
   const atlasCells = deps.atlasCells ?? 4;
+  const atlasGrid = deps.atlasGrid && deps.atlasGrid.cols > 0 && deps.atlasGrid.rows > 0
+    ? deps.atlasGrid
+    : { cols: atlasCells, rows: atlasCells };
   const emojiMat = new THREE.ShaderMaterial({
     uniforms: {
       uAtlas: { value: deps.atlasTexture || null },
-      uAtlasCells: { value: atlasCells },
+      uAtlasGrid: { value: new THREE.Vector2(atlasGrid.cols, atlasGrid.rows) },
     },
     vertexShader: EMOJI_VERT,
     fragmentShader: EMOJI_FRAG,
